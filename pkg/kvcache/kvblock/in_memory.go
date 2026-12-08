@@ -565,6 +565,8 @@ func (m *InMemoryIndex) Evict(ctx context.Context, keyType KeyType, keys []Block
 
 	traceLogger := log.FromContext(ctx).V(logging.TRACE).WithName("kvblock.InMemoryIndex.Evict")
 
+	records := m.lookupRecords(entries)
+
 	switch keyType {
 	case EngineKey:
 		// Resolve each engine key's request keys and evict the pod entries.
@@ -579,7 +581,7 @@ func (m *InMemoryIndex) Evict(ctx context.Context, keyType KeyType, keys []Block
 			}
 			groups[i] = rks
 			for _, rk := range rks {
-				m.evictPodsFromRequestKey(rk, key, entries, traceLogger)
+				m.evictPodsFromRequestKey(rk, key, records, traceLogger)
 			}
 		}
 
@@ -606,7 +608,7 @@ func (m *InMemoryIndex) Evict(ctx context.Context, keyType KeyType, keys []Block
 		return nil
 	case RequestKey:
 		for _, key := range keys {
-			m.evictPodsFromRequestKey(key, EmptyBlockHash, entries, traceLogger)
+			m.evictPodsFromRequestKey(key, EmptyBlockHash, records, traceLogger)
 		}
 		m.reportResidency()
 		return nil
@@ -615,19 +617,19 @@ func (m *InMemoryIndex) Evict(ctx context.Context, keyType KeyType, keys []Block
 	}
 }
 
-// evictPodsFromRequestKey removes the given pod entries from a single request key's cache.
+// evictPodsFromRequestKey removes the given pod records from a single request key's cache.
 // If the cache becomes empty, the request key is removed from the index.
-func (m *InMemoryIndex) evictPodsFromRequestKey(requestKey, engineKey BlockHash, entries []PodEntry, traceLogger logr.Logger) {
+func (m *InMemoryIndex) evictPodsFromRequestKey(requestKey, engineKey BlockHash, records []EntryRef, traceLogger logr.Logger) {
 	podCache, found := m.data.Peek(requestKey)
 	if !found || podCache == nil {
 		traceLogger.Info("requestKey not found in index, nothing to evict", "requestKey", requestKey, "engineKey", engineKey)
 		return
 	}
 
-	removedEntries, isEmpty := podCache.removeAll(m.lookupRecords(entries))
+	removedEntries, isEmpty := podCache.removeAll(records)
 	m.entries.Add(-int64(removedEntries))
 
-	traceLogger.Info("evicted pods from key", "requestKey", requestKey, "engineKey", engineKey, "pods", entries)
+	traceLogger.Info("evicted pods from key", "requestKey", requestKey, "engineKey", engineKey, "pods", records)
 
 	if !isEmpty {
 		return
